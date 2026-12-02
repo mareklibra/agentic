@@ -212,10 +212,11 @@ rest.
 #### Scope pass (round 1 only)
 
 An independent read for over-scope from a non-Claude model family. Choose the
-family with `review-pr-ultra`'s Step 2 rule ("Choosing a non-Claude family";
-it needs the review-council plugin's `rc-invoke-provider.sh`) and dispatch
-one call as that skill's Step 4b does. The prompt file holds the full lens
-text, the plan file path (the model reads it), the original request, the
+family with `review-pr-ultra`'s Step 2 rule ("Choosing a non-Claude family")
+and dispatch one call, with the prompt and dispatch as that skill's Step 4b
+builds them. If the family is DeepSeek, paste the plan text into the prompt
+file and run `review-pr-ultra`'s `scripts/deepseek_review.py`. The
+prompt file holds the full lens text, the plan file path, the original request, the
 settled decisions as above, and: "Apply the lens's Plans and Markdown
 sections and its sizing test to this plan; answer under `## Findings` and
 `## Overall Assessment`." When no family is available, or the call returns

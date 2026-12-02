@@ -111,7 +111,7 @@ No custom config is in use — Review Council runs entirely on its built-in defa
 
 ### Used by `/review-pr-ultra` and `/plan-and-review`
 
-`review-pr-ultra` uses Review Council for cross-model verification (Pass B) when it's installed and a second reviewer family is available, and degrades to a solo `review-pr` pass (clearly labeled as such) when it isn't. Its simplicity pass (Pass S) and `plan-and-review`'s scope pass send the [simplicity lens](#simplicity-lens) to one non-Claude family through Review Council's `rc-invoke-provider.sh`, so they also need the plugin and Codex or `agy`. See [Non-Claude reviewers per machine](#non-claude-reviewers-per-machine).
+`review-pr-ultra` uses Review Council for cross-model verification (Pass B) when it's installed and a second reviewer family is available, and degrades to a solo `review-pr` pass (clearly labeled as such) when it isn't. Its simplicity pass (Pass S) and `plan-and-review`'s scope pass send the [simplicity lens](#simplicity-lens) to one non-Claude family through Review Council's `rc-invoke-provider.sh`, so they need the plugin and Codex or `agy`, or [DeepSeek](#deepseek-optional), which needs no plugin. See [Non-Claude reviewers per machine](#non-claude-reviewers-per-machine).
 
 ## Simplicity lens
 
@@ -152,7 +152,7 @@ done
 
 ## Non-Claude reviewers per machine
 
-Pass S, Step 6 and the plan scope pass use one family, Codex first, then Google (`agy`); Pass B uses every family it finds. Both are native Review Council families, so there is nothing to configure beyond signing in. A repo can turn a family off in `.review-council/config.yml` (`reviewers.codex.enabled: false`).
+Pass S, Step 6 and the plan scope pass use one family, Codex first, then Google (`agy`), then [DeepSeek](#deepseek-optional) if you set it up (Pass S and the scope pass only); Pass B uses every family it finds. Codex and Google are native Review Council families, so there is nothing to configure beyond signing in. A repo can turn a family off in `.review-council/config.yml` (`reviewers.codex.enabled: false`).
 
 **A machine with no extra payments:**
 
@@ -168,5 +168,21 @@ Pass S, Step 6 and the plan scope pass use one family, Codex first, then Google 
 
 **A machine with a paid Codex plan:** the same `codex login`; Codex is the first choice.
 
-DeepSeek is not a Review Council provider; support for it is planned separately.
+### DeepSeek (optional)
+
+A last-resort family for Pass S and the plan scope pass, used only when Codex and Google are not usable. It is not a Review Council provider: `skills/review-pr-ultra/scripts/deepseek_review.py` calls it through the `claude` CLI, so the plugin is not needed. It is never used for Step 6 or Pass B, because the call is tool-less: the model sees only the prompt (a plan or file is pasted into it).
+
+Set it up where `claude` already reaches a DeepSeek model, for example through a gateway:
+
+```bash
+# model id exactly as your gateway serves it; the env block of ~/.claude/settings.json works in every Claude Code session
+export AGENTIC_DEEPSEEK_MODEL=<model-id>
+python3 skills/review-pr-ultra/scripts/deepseek_review.py --probe   # HEALTHY
+```
+
+- Unset (or empty) means no DeepSeek, silently: the report header says no family was available.
+- It needs the `claude` CLI and `ANTHROPIC_API_KEY` authentication (`--bare` ignores a browser login). Without the key the probe says `UNHEALTHY` and DeepSeek is skipped. Cursor-only installs have no `claude`, so nothing happens there.
+- Privacy: the prompt, which holds the diff or plan, goes to whatever host `claude` is configured for, which may be a third-party model provider behind a gateway and not Anthropic. Check that provider's data terms first, and do not use DeepSeek on confidential repositories unless they allow it. `--bare` keeps your `CLAUDE.md`, hooks and plugins out of the call. Keep secrets out of what you review.
+- `DEEPSEEK_TIMEOUT` (seconds, default 300) caps one call; a failed probe prints the last line `claude` wrote to stderr as the reason.
+- Tests: `python3 -m unittest skills/review-pr-ultra/scripts/test_deepseek_review.py`.
 

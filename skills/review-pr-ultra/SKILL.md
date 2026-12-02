@@ -94,7 +94,8 @@ and go to Step 7 (degraded-mode report) once Pass A completes. Every route
 to Step 7 runs Step 4b (Pass S) and then Step 5's Pass S rules first.
 
 **Choosing a non-Claude family** (used by Step 4b and Step 6). Codex first,
-then Google (`agy`, with `gemini` as its fallback binary).
+then Google (`agy`, with `gemini` as its fallback binary), then DeepSeek
+(last bullet).
 - When Pass B ran, use the repo-capable families in the roster the council
   announced (not merely the installed ones); it already reflects the repo's
   `.review-council/config*.yml` and its health probe.
@@ -106,7 +107,15 @@ then Google (`agy`, with `gemini` as its fallback binary).
   `HEALTHY` and `INCONCLUSIVE` are usable (a cold `agy` is usually
   INCONCLUSIVE); `UNHEALTHY` drops the family.
 - Without the plugin on this host (for example in Cursor without Claude
-  Code installed) there is no dispatch script: no family.
+  Code installed) there is no dispatch script for Codex or Google.
+- **DeepSeek, last**, for Step 4b and the plan scope pass only (never Step 6
+  or Pass B: it is tool-less and cannot trace code). Reached when Pass B did
+  not run and neither Codex nor Google is usable, including the two cases
+  above where the plugin is missing or every family was dropped. It needs no
+  plugin. Use it only when `AGENTIC_DEEPSEEK_MODEL` is set and
+  `python3 <review-pr-ultra dir>/scripts/deepseek_review.py --probe` prints
+  `HEALTHY`; `UNHEALTHY` or `SKIPPED` drops it. If nothing is left, there is
+  no family.
 
 Name the chosen family before any content is sent to it, and leave secrets
 out of what is sent: no `.env`, key or credential files, even when they are
@@ -182,9 +191,19 @@ for (the PR title and body, or `git log --format='%s%n%n%b' <base>..HEAD` for
 a branch, or the plan's goal section); the target exactly as Pass A resolved
 it (`git diff <base>...HEAD` plus any uncommitted diff for a branch,
 `gh pr diff <n>` for a PR, the path for a file or plan, which the model reads
-itself); the simplicity-evidence block when
+itself, except for DeepSeek, which cannot open a path: paste the file or plan
+text into the prompt file); the simplicity-evidence block when
 Step 3 produced one; and the instruction to answer under the lens's
-`## Findings` / `## Overall Assessment` headings. Dispatch it as one call:
+`## Findings` / `## Overall Assessment` headings.
+
+**If DeepSeek is the chosen family**, dispatch with
+`python3 <this skill's dir>/scripts/deepseek_review.py <prompt-file>` and skip
+the script below. Its output (`TOOL: DeepSeek` and the reply, or `SKIPPED:
+<reason>`) is what this step consumes. Its cap is `DEEPSEEK_TIMEOUT` seconds
+(default 300), so set the Bash tool timeout to that plus 30 s (330000 ms by
+default); the Step 6 escalation rule does not apply.
+
+**Otherwise**, dispatch it as one call:
 
 ```
 rc-invoke-provider.sh <primary-bin> <fallback-bin> <prompt-file>
