@@ -149,15 +149,21 @@ RC_PLUGIN="review-council@${RC_MARKETPLACE}"
 plugin_failed=0
 
 install_plugins() {
+  local listed
   if ! command -v claude >/dev/null 2>&1; then
-    printf 'plugins skipped: claude is not on PATH\n' >&2
+    printf 'plugin install failed: claude is not on PATH\n' >&2
+    plugin_failed=1
     return
   fi
-  if claude plugin list 2>/dev/null | grep -qF "$RC_PLUGIN"; then
+  # Capture before matching: `grep -q` in a pipe under pipefail can exit
+  # early, SIGPIPE `claude`, and turn a match into "not installed".
+  listed="$(claude plugin list 2>/dev/null || true)"
+  if grep -qF "$RC_PLUGIN" <<<"$listed"; then
     printf 'plugin already installed: %s\n' "$RC_PLUGIN"
     return
   fi
-  if ! claude plugin marketplace list 2>/dev/null | grep -qF "$RC_MARKETPLACE"; then
+  listed="$(claude plugin marketplace list 2>/dev/null || true)"
+  if ! grep -qF "$RC_MARKETPLACE" <<<"$listed"; then
     claude plugin marketplace add deployhq/review-council || {
       printf 'plugin install failed: marketplace add deployhq/review-council\n' >&2
       plugin_failed=1

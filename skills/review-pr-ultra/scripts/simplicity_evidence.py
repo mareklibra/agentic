@@ -19,6 +19,7 @@ very large repository.
 
 from __future__ import annotations
 
+import codecs
 import csv
 import json
 import os
@@ -30,7 +31,10 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-TOOL_TIMEOUT = int(os.environ.get("SIMPLICITY_TOOL_TIMEOUT", "120"))
+try:
+    TOOL_TIMEOUT = int(os.environ.get("SIMPLICITY_TOOL_TIMEOUT", "120"))
+except ValueError:
+    TOOL_TIMEOUT = 120
 
 # Languages lizard parses that the user's repositories use, plus common peers.
 CODE_EXT = {
@@ -59,15 +63,30 @@ def git(*args: str) -> str:
     ).stdout
 
 
+def diff_path(header: str) -> str | None:
+    """The path in a `+++ b/<path>` header line, or None for /dev/null.
+
+    Git appends a tab to a name with spaces, and C-quotes a name holding a
+    quote, backslash or control character even with core.quotepath off.
+    """
+    name = header[4:].rstrip("\t")
+    if name.startswith('"') and name.endswith('"'):
+        raw = name[1:-1].encode("utf-8", "surrogateescape")
+        name = codecs.escape_decode(raw)[0].decode("utf-8", "surrogateescape")
+    return name[2:] if name.startswith("b/") else None
+
+
 def changed_lines(merge_base: str) -> dict[str, set[int]]:
     """Map each changed file (as named at the head) to its added line numbers."""
     out: dict[str, set[int]] = {}
     current = None
-    diff = git("diff", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=AMR",
-               merge_base, "--")
+    # Fixed prefixes and quotepath off, whatever the user's diff config says.
+    diff = git("-c", "core.quotepath=off", "diff", "-U0", "--no-color",
+               "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
+               "--diff-filter=AMR", merge_base, "--")
     for line in diff.splitlines():
         if line.startswith("+++ "):
-            current = line[6:] if line.startswith("+++ b/") else None
+            current = diff_path(line)
             if current is not None:
                 out.setdefault(current, set())
             continue
@@ -126,7 +145,9 @@ def jscpd_section(merge_base: str, changed: dict[str, set[int]]) -> list[str]:
 
 
 def vulture_section(code: dict[str, set[int]]) -> list[str]:
-    py = [f for f in git("ls-files", "-z", "--", "*.py").split("\0") if f]
+    # Tracked files only; one deleted in the working tree would fail the run.
+    py = [f for f in git("ls-files", "-z", "--", "*.py").split("\0")
+          if f and os.path.exists(f)]
     if not any(f.endswith(".py") for f in code) or not py:
         return []
     # Scan every tracked Python file so a name used elsewhere is not "unused",
@@ -144,7 +165,7 @@ def vulture_section(code: dict[str, set[int]]) -> list[str]:
 
 
 def cochange_section(merge_base: str, changed: dict[str, set[int]]) -> list[str]:
-    log = git("log", f"-{HISTORY_COMMITS}", "--no-merges", "--name-only",
+    log = git("-c", "core.quotepath=off", "log", f"-{HISTORY_COMMITS}", "--no-merges", "--name-only",
               "--format=%x00", merge_base)
     commits = [set(filter(None, c.splitlines())) for c in log.split("\0")]
     commits = [c for c in commits if 0 < len(c) <= BULK_COMMIT_FILES]
@@ -164,6 +185,7 @@ def cochange_section(merge_base: str, changed: dict[str, set[int]]) -> list[str]
 
 
 def main(argv: list[str]) -> int:
+    sys.stdout.reconfigure(errors="replace")
     if len(argv) != 2 or argv[1].startswith("-"):
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
         return 2
@@ -172,6 +194,9 @@ def main(argv: list[str]) -> int:
         changed = changed_lines(merge_base)
     except subprocess.CalledProcessError as exc:
         print(f"error: git failed: {exc.stderr.strip()}", file=sys.stderr)
+        return 2
+    except FileNotFoundError:
+        print("error: git is not on PATH", file=sys.stderr)
         return 2
     code = {p: ln for p, ln in changed.items() if Path(p).suffix in CODE_EXT}
 

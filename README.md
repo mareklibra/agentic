@@ -120,7 +120,7 @@ No custom config is in use — Review Council runs entirely on its built-in defa
 Where it runs:
 
 - `review-pr` applies it in every review.
-- `review-pr-ultra` also sends it, with local-tool evidence, to a non-Claude family as Pass S (skipped for code diffs under about 30 lines and when no such family is available).
+- `review-pr-ultra` also sends it, with local-tool evidence, to a non-Claude family as Pass S (skipped for code diffs under about 30 changed lines, Markdown not counted, and when no such family is available).
 - `plan-and-review` uses its sizing test for the plan draft and triage, keeps a "Considered and not built" list in the plan file, and in round 1 sends its plan checks to a non-Claude family.
 
 ### Local evidence tools (optional)

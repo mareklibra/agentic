@@ -91,7 +91,7 @@ code-tracing findings to Perplexity).
 
 If the plugin isn't installed, or the gate isn't met: skip Pass B entirely
 and go to Step 7 (degraded-mode report) once Pass A completes. Every route
-to Step 7 passes through Step 4b (Pass S) first.
+to Step 7 runs Step 4b (Pass S) and then Step 5's Pass S rules first.
 
 **Choosing a non-Claude family** (used by Step 4b and Step 6). Codex first,
 then Google (`agy`, with `gemini` as its fallback binary).
@@ -105,11 +105,13 @@ then Google (`agy`, with `gemini` as its fallback binary).
   and `rc-invoke-provider.sh --probe <agy-path> <gemini-path-or-"">`.
   `HEALTHY` and `INCONCLUSIVE` are usable (a cold `agy` is usually
   INCONCLUSIVE); `UNHEALTHY` drops the family.
-- Without the plugin there is no dispatch script: no family.
+- Without the plugin on this host (for example in Cursor without Claude
+  Code installed) there is no dispatch script: no family.
 
-Name the chosen family before any content is sent to it. A failed call is
-reported as failed; never move the same content to another family on your
-own.
+Name the chosen family before any content is sent to it, and leave secrets
+out of what is sent: no `.env`, key or credential files, even when they are
+in the diff. A failed call is reported as failed; never move the same
+content to another family on your own.
 
 ## Step 3 — Pass A: `review-pr`, unmodified
 
@@ -156,7 +158,7 @@ announces its roster without having probed, the per-machine fallback is
 
 Capture its judge ledger and report (findings, severity, badges).
 
-**Skip Pass B** (go to Step 7) on any of three conditions:
+**Skip Pass B** (go to Step 4b, then Step 7) on any of three conditions:
 1. Step 2's gate wasn't met, or the plugin isn't installed.
 2. Step 1's precheck found no open PR and a clean tracked-file diff (the
    committed-branch known-limitation case).
@@ -227,9 +229,10 @@ merging unrelated ones.
 - **Review-pr-only** → pass to Step 6.
 
 Pass S findings join the same union, as source `simplicity`, whether or not
-Pass B ran:
-- **Also found by Pass A or Pass B** → keep once (more severe rating), badge
-  `[cross-checked]`; such a review-pr finding no longer goes to Step 6.
+Pass B ran (without Pass B, this is the only part of this step that runs):
+- **Also found by Pass A or Pass B** → keep once (more severe rating). Keep
+  an existing `[verified]` or `[cross-reviewed]` badge; otherwise
+  `[cross-checked]`. Such a review-pr finding no longer goes to Step 6.
 - **Pass S only** → `[checked]` when its `Checkable:` fact held in Step 4b,
   otherwise `[unverified]`. They do not go to Step 6.
 
