@@ -88,10 +88,11 @@ class InstallSkillsTest(unittest.TestCase):
         self.assertIn(f"plugin install failed: {PLUGIN}", res.stderr)
         self.assertIn("added=", res.stdout)
 
-    def test_flag_without_claude_on_path_skips_plugins(self):
+    def test_flag_without_claude_on_path_fails_after_linking(self):
         res = self.run_script("--with-plugins", with_fake=False)
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("plugins skipped: claude is not on PATH", res.stderr)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("plugin install failed: claude is not on PATH", res.stderr)
+        self.assertTrue((self.home / ".claude/skills/review-pr").is_symlink())
 
     def test_unknown_or_extra_arguments_are_a_usage_error(self):
         self.fake_claude()

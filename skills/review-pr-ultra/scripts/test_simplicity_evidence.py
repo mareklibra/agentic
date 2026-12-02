@@ -149,6 +149,59 @@ class EvidenceTest(unittest.TestCase):
         self.assertIn("`x.ts` changed with `y.ts` in 3 of its 3 recent commits", out)
         self.assertNotIn("bulk/", out)
 
+    def test_names_with_spaces_and_unicode_and_mnemonic_prefix(self):
+        self.commit({"base.py": "a = 1\n"}, "base")
+        self.git("checkout", "-qb", "topic")
+        self.commit({"my file.py": "a = 1\nb = 2\n", "é.py": "c = 1\n",
+                     'q"uote.py': "d = 1\n"}, "change")
+        self.git("config", "diff.mnemonicPrefix", "true")
+        (self.repo / "é.py").write_text("c = 1\ne = 2\n")  # worktree edit
+        self.fake("vulture", """\
+            echo "my file.py:2: unused variable 'b' (60% confidence)"
+            echo "é.py:2: unused variable 'e' (60% confidence)"
+            echo 'q"uote.py:1: unused variable d (60% confidence)'
+            exit 3
+            """)
+        out = self.run_script("main").stdout
+        self.assertIn("3 changed files, 3 of them code", out)
+        self.assertIn("`my file.py:2`", out)
+        self.assertIn("`é.py:2`", out)
+        self.assertIn('`q"uote.py:1`', out)
+
+    def test_vulture_skips_tracked_files_deleted_in_the_worktree(self):
+        self.base_and_branch()
+        (self.repo / "b.py").unlink()
+        args = self.tmp / "vulture-args"
+        self.fake("vulture", f'echo "$@" > {args}\n')
+        self.run_script("main")
+        self.assertIn("a.py", args.read_text())
+        self.assertNotIn("b.py", args.read_text())
+
+    def test_bad_timeout_value_falls_back_to_default(self):
+        self.base_and_branch()
+        res = self.run_script("main", timeout="soon")
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+    @unittest.skipUnless(all(shutil.which(t) for t in ("lizard", "jscpd", "vulture")),
+                         "real lizard, jscpd and vulture not installed")
+    def test_real_tools_smoke(self):
+        """The real tools' flags and output formats still match the parsers."""
+        body = "".join(f"    if x == {i}:\n        total += {i} * x - limit\n"
+                       for i in range(12))
+        fn = "def {}(x, limit):\n    total = 0\n" + body + "    return total\n"
+        self.commit({"a.py": fn.format("fa")}, "base")
+        self.git("checkout", "-qb", "topic")
+        self.commit({"b.py": fn.format("fb")}, "clone")
+        env_path = f"{self.bin}:{os.environ['PATH']}"
+        res = subprocess.run([sys.executable, str(SCRIPT), "main"], cwd=self.repo,
+                             env={"PATH": env_path, "HOME": str(self.tmp)},
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertNotIn("Skipped:", res.stdout)
+        self.assertIn("`b.py:1-", res.stdout)                  # lizard: CCN 13
+        self.assertIn("`a.py:1-", res.stdout)                  # jscpd: new clone
+        self.assertIn("`b.py:1`: unused function 'fb'", res.stdout)  # vulture
+
     def test_bad_arguments_and_unknown_ref_exit_2(self):
         self.base_and_branch()
         self.assertEqual(self.run_script().returncode, 2)
