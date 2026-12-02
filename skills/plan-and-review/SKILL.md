@@ -25,6 +25,7 @@ The steps below use these names. Pick the column for the host you run in.
 | Leave Plan mode to write the plan file (step 4) | `SwitchMode` → `target_mode_id: "agent"` | `ExitPlanMode`, stating it is to continue plan-and-review, not to implement |
 | Fresh isolated reviewer (step 5) | `Task`, `subagent_type: "generalPurpose"`, `run_in_background: false` | `Agent`, `subagent_type: "general-purpose"` (runs in background; wait for its completion notification) |
 | `review-pr` skill fallback path | `~/.cursor/skills/review-pr/SKILL.md` | `~/.claude/skills/review-pr/SKILL.md` |
+| Simplicity lens (sizing test, scope checks) | `simplicity-lens.md` next to the `review-pr` skill used above | same |
 
 **Plan file location (both hosts):** `<repo root>/.claude/plans/<name>.plan.md`.
 In a git worktree, "repo root" means the **main checkout**, not the worktree:
@@ -100,6 +101,10 @@ option that holds:
   over a parallel new one.
 - No unrequested layers: interface-of-one, factory-of-one, config for a
   value that never changes, scaffolding “for later.”
+- Every mechanism nobody asked for (guard, retry, fallback, mode, option,
+  step) passes the lens's **sizing test** or goes into the draft's
+  **Considered and not built** list: the mechanism, why it failed the test,
+  and what evidence would change the call.
 - Do **not** skip trust-boundary validation, data-loss handling, security,
   or anything the user explicitly asked for.
 
@@ -149,7 +154,8 @@ its wording, so that the patched design is reviewed once; more only when the use
 wording and flip-flops: stop earlier when findings stop changing the plan's shape. Each round:
 
 1. Launch a **fresh** isolated reviewer subagent (see mapping). It must **not** receive this conversation’s
-   history, prior reviews, triage, or your reasoning.
+   history, prior reviews, triage, or your reasoning. In round 1 only, also run
+   the **scope pass** (below) in parallel.
 2. When it returns, **triage every finding** (accept / reject / defer) and
    **patch accepted items into the plan immediately**. Do not wait for the
    user per finding or per round. Print a triage table in this chat so they can
@@ -168,8 +174,9 @@ Adapter (put this in the subagent prompt, verbatim in substance):
 
 - The subject is the **plan artifact**, not a git PR/branch.
 - Follow `review-pr` for severity (`CRITICAL` / `WARNING` / `SUGGESTION`),
-  challenging false positives, completeness of **the chosen scope**,
-  minimal change, and reusability.
+  challenging false positives, completeness of **the chosen scope**, and
+  simplicity and reuse (its simplicity lens: the Plans and Markdown sections
+  and the sizing test apply to a plan).
 - Prefer findings that **shrink** the plan over findings that **add** work.
   Flag over-scope: new deps, new abstractions, extra phases, reimplementation
   of something already in the repo, speculative “for later” work.
@@ -186,7 +193,9 @@ Give the subagent **only**:
 
 1. Path to the current plan file (tell it to `Read` the file).
 2. The original user request.
-3. Grill decisions already settled.
+3. Grill decisions already settled, each as: the decision, the rejected
+   alternative, a one-line reason. Not the argument for it. Add: "If you find
+   evidence a settled decision cannot work, report it; do not suppress it."
 
 Do **not** give: prior review output, your triage, rejected-finding lists, or
 chat history. The one exception is the plan file's `## Verified facts` section
@@ -200,6 +209,22 @@ source. No opinions, findings, or triage. Add this line to the subagent prompt:
 the Verified facts are cited; spot-check at most one and do not re-research the
 rest.
 
+#### Scope pass (round 1 only)
+
+An independent read for over-scope from a non-Claude model family. Choose the
+family with `review-pr-ultra`'s Step 2 rule ("Choosing a non-Claude family";
+it needs the review-council plugin's `rc-invoke-provider.sh`) and dispatch
+one call as that skill's Step 4b does. The prompt file holds the full lens
+text, the plan file path (the model reads it), the original request, the
+settled decisions as above, and: "Apply the lens's Plans and Markdown
+sections and its sizing test to this plan; answer under `## Findings` and
+`## Overall Assessment`." When no family is available, or the call returns
+`SKIPPED`, say so in the triage and continue with the `review-pr` round.
+
+Triage its findings in the same table as the `review-pr` findings, tagged
+`scope`. Later rounds do not repeat it: they see the plan's
+"Considered and not built" list instead.
+
 #### Main-agent validity bar
 
 - **Accept** shrinkage, reuse, “this step is YAGNI,” missing work that the
@@ -208,6 +233,13 @@ rest.
   future-proofing, or a new layer/dep not required by the request or grill.
 - **Defer** only if it is real but belongs after implementation starts
   (perf knobs, extra tests, polish).
+- A finding that removes work meets the same bar as one that adds work; an
+  addition is accepted only when it passes the lens's sizing test. Write a
+  rejected addition into **Considered and not built** (with what evidence
+  would change the call), so the next round's reviewer sees it in the plan.
+- On the second finding against the same plan block, rewrite the block
+  (restate the condition, move the boundary) instead of patching one more
+  case into it.
 
 One-line reason per finding. Suggestions-only: do not auto-apply leftover
 `SUGGESTION`s unless they are required for the plan to be coherent.
@@ -230,7 +262,8 @@ Then, in this chat:
   converged. If leftovers are over-build vs missing necessary work, say
   which.
 - **Do not implement.** Wait for the user. The plan file must carry a
-  Decisions section (grill answers, rejected alternatives, no secrets) and its
+  Decisions section (grill answers, rejected alternatives, no secrets), its
+  Considered and not built list, and its
   Verified facts section: they are the hand-off, and continuing in a fresh
   session avoids carrying the research context into implementation.
 

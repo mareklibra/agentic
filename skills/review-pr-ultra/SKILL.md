@@ -16,13 +16,18 @@ them into one report:
 - **Pass B** — the `review-council:run` plugin skill, when it's installed and
   a real second model family is available. Adds independent, cross-model
   corroboration on top of Pass A.
+- **Pass S** — the simplicity lens (`skills/review-pr/simplicity-lens.md`) sent
+  to one non-Claude model family on its own (Step 4b). Pass A already applies
+  the lens; Pass S adds an independent read for over-engineering, which a
+  Claude reviewer shares blind spots with when Claude wrote the code.
 
 If review-council isn't available, or doesn't have enough reviewer families,
 this degrades to a solo Pass-A run — honestly labeled as such, never silently
 presented as verified.
 
-Always state that this skill was used, and that it ran `review-pr` (Pass A)
-and, if applicable, `review-council:run` (Pass B), in the final report.
+Always state that this skill was used, and which of `review-pr` (Pass A),
+`review-council:run` (Pass B) and the simplicity pass (Pass S) ran, in the
+final report.
 
 **Delta mode.** On a first run Pass A is `review-pr` unmodified, as above. When asked to
 re-run after fixes, the caller names the previous run's revision (commit SHA) and passes its
@@ -32,7 +37,7 @@ Run Pass B again when the user asks, when the diff since the previous revision e
 30 changed lines (added plus deleted), or when it touches authentication, security or a
 process or network boundary; otherwise label the whole result "single-pass delta" (the same
 label `review-pr` uses, meaning one model, no council) in the report header, never as a
-verified review.
+verified review. Run Pass S again only when Pass B runs again.
 
 **Reusing a Pass A.** When the caller names a `review-pr` run of this exact revision, on the
 same or a stronger model, that found nothing to fix, do not repeat it: take it as Pass A,
@@ -85,13 +90,40 @@ verifier either (same rule review-council itself applies — never route
 code-tracing findings to Perplexity).
 
 If the plugin isn't installed, or the gate isn't met: skip Pass B entirely
-and go to Step 7 (degraded-mode report) once Pass A completes.
+and go to Step 7 (degraded-mode report) once Pass A completes. Every route
+to Step 7 passes through Step 4b (Pass S) first.
+
+**Choosing a non-Claude family** (used by Step 4b and Step 6). Codex first,
+then Google (`agy`, with `gemini` as its fallback binary).
+- When Pass B ran, use the repo-capable families in the roster the council
+  announced (not merely the installed ones); it already reflects the repo's
+  `.review-council/config*.yml` and its health probe.
+- When Pass B did not run, but the plugin is installed: drop a family that
+  the plugin's `scripts/rc-config.sh` (run in the repo root) prints as
+  `reviewer.codex.enabled=false` or `reviewer.google.enabled=false`, then
+  probe the rest in order with `rc-invoke-provider.sh --probe <codex-path> ""`
+  and `rc-invoke-provider.sh --probe <agy-path> <gemini-path-or-"">`.
+  `HEALTHY` and `INCONCLUSIVE` are usable (a cold `agy` is usually
+  INCONCLUSIVE); `UNHEALTHY` drops the family.
+- Without the plugin there is no dispatch script: no family.
+
+Name the chosen family before any content is sent to it. A failed call is
+reported as failed; never move the same content to another family on your
+own.
 
 ## Step 3 — Pass A: `review-pr`, unmodified
 
 Invoke the `review-pr` skill against the target exactly as it runs
 standalone. It produces its full finding set (every existing focus area),
 each with file, line, severity, title, and paste-ready comment.
+
+**Simplicity evidence.** For a branch or PR target whose head is checked out
+in the working tree (not a PR reviewed by number without checkout), run once,
+from the repo root, `python3 <this skill's dir>/scripts/simplicity_evidence.py
+<base>`, where `<base>` is the upstream main branch Pass A diffs against. It
+prints a Markdown block of leads from `lizard`, `jscpd`, `vulture` and git
+co-change history, naming tools that are missing. Hand the block to Pass A as
+context and keep it for Pass S. Skip it for file and plan targets.
 
 For file/plan targets (not PR/branch), apply review-pr's checklist directly
 to the file/plan content — skip the diff-against-upstream-main and
@@ -132,6 +164,36 @@ Capture its judge ledger and report (findings, severity, badges).
    (e.g. every available provider failed at runtime). In this case, Pass A's
    already-complete results are still reported via Step 7 — never discarded.
 
+## Step 4b — Pass S: simplicity lens on a non-Claude family
+
+Runs whether or not Pass B ran. **Skip** it, and say why in the report header,
+when:
+- no family is available (Step 2, "Choosing a non-Claude family"), or
+- the target is a code diff under about 30 changed lines (added plus deleted,
+  Markdown excluded). Pass A already applied the lens to it.
+
+Plan, doc and Markdown-only targets always run.
+
+Write one prompt file: the full text of `skills/review-pr/simplicity-lens.md`;
+the target exactly as Pass A resolved it (`git diff <base>...HEAD` plus any
+uncommitted diff for a branch, `gh pr diff <n>` for a PR, the path for a file
+or plan, which the model reads itself); the simplicity-evidence block when
+Step 3 produced one; and the instruction to answer under the lens's
+`## Findings` / `## Overall Assessment` headings. Dispatch it as one call:
+
+```
+rc-invoke-provider.sh <primary-bin> <fallback-bin> <prompt-file>
+```
+
+with the same script location, timeout sizing and escalation rule as Step 6
+("Dispatch mechanism", "Harness timeout sizing"). A `SKIPPED` result means
+Pass S did not run; name its reason in the header.
+
+For each Pass S finding with a `Checkable:` line, check that fact yourself
+with grep or a file read (no model call) before Step 5: true marks the finding
+for `[checked]`, false moves it to "Refuted During Cross-Check" with the
+contrary evidence.
+
 ## Step 5 — Merge
 
 Union Pass A's and Pass B's findings by semantic fingerprint (file +
@@ -161,14 +223,20 @@ merging unrelated ones.
 - **Council-only** → include, rendered in review-pr's output format (Step 8).
 - **Review-pr-only** → pass to Step 6.
 
+Pass S findings join the same union, as source `simplicity`, whether or not
+Pass B ran:
+- **Also found by Pass A or Pass B** → keep once (more severe rating), badge
+  `[cross-checked]`; such a review-pr finding no longer goes to Step 6.
+- **Pass S only** → `[checked]` when its `Checkable:` fact held in Step 4b,
+  otherwise `[unverified]`. They do not go to Step 6.
+
 ## Step 6 — Independent double-check (CRITICAL/WARNING review-pr-only findings only)
 
 SUGGESTION-tier review-pr-only findings skip this step entirely — tag them
 `[unverified]` directly in the final report.
 
-**Choosing the verifier.** Use the repo-capable families the council kept in its
-announced roster (not merely the installed ones). If both Codex and Google are
-in it, prefer Codex; fall back to Google only if Codex isn't available.
+**Choosing the verifier.** Step 2, "Choosing a non-Claude family" (Step 6
+only runs after Pass B, so this is always its announced roster).
 
 **Batch, don't call once per finding.** Batch every review-pr-only
 CRITICAL/WARNING finding routed to that family into a **single** dispatch —
@@ -255,9 +323,9 @@ relevant file/lines — never review-pr's reasoning. Ask for UPHELD / REFUTED
 
 ## Step 7 — Degraded-mode report
 
-If Pass B never ran, or started but didn't finish, tag every finding
-`[1 reviewer · unverified — <reason>]`, where `<reason>` reflects the actual
-cause:
+If Pass B never ran, or started but didn't finish, tag every finding that has
+no badge from Step 5's Pass S rule `[1 reviewer · unverified — <reason>]`,
+where `<reason>` reflects the actual cause:
 
 - `no independent model available` — plugin absent or gate not satisfied.
 - `Pass B skipped: no resolvable target for committed-branch review` — the
@@ -295,14 +363,17 @@ never two-tier.
 
 **Badge legend** — print one, covering every badge that actually appears in
 this report: `[verified]`, `[cross-reviewed]`, `[cross-checked]`,
-`[1 reviewer · unverified]`, `[unverified]`, `[tool-only:<rule>]`. No badge
-may appear unexplained; `[cross-checked]` in particular needs its own
-definition (one ad hoc cross-model verifier call via Step 6) since it's new,
-not one of review-council's native badges.
+`[checked]`, `[1 reviewer · unverified]`, `[unverified]`,
+`[tool-only:<rule>]`. No badge may appear unexplained. Two are new, not
+review-council's native badges: `[cross-checked]` (one ad hoc cross-model
+verifier call via Step 6, or Pass S agreeing with Pass A or B) and
+`[checked]` (a Pass S finding whose stated fact was confirmed by grep or a
+file read).
 
 **Refuted During Cross-Check** — if Step 6 refuted any review-pr-only
-finding, include this subsection listing the finding and the verifier's
-counter-evidence, rather than omitting refuted findings without a trace.
+finding, or Step 4b found a Pass S `Checkable:` fact false, include this
+subsection listing the finding and the counter-evidence, rather than omitting
+refuted findings without a trace.
 
 ## Step 9 — Hard rules (carried over verbatim from review-pr)
 

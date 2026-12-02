@@ -5,7 +5,8 @@ My personal set of skills.
 ## Install
 
 ```bash
-./scripts/install-skills.sh
+./scripts/install-skills.sh                  # skills and global rules only
+./scripts/install-skills.sh --with-plugins   # also the Review Council plugin (needs `claude`)
 ```
 
 Symlinks each skill into `~/.cursor/skills` and `~/.claude/skills`, and the global agent rules [`rules/AGENTS.md`](rules/AGENTS.md) to `~/.config/agents/AGENTS.md`. Idempotent; reports skill name collisions without overwriting, and moves an existing `~/.config/agents/AGENTS.md` to `AGENTS.md.bak.<timestamp>` before linking.
@@ -22,12 +23,15 @@ Wire it into each tool once:
 ## External
 - Grilling: https://github.com/mattpocock/skills
 - local review: https://github.com/deployhq/review-council — see [Review Council setup](#review-council-setup) below
+- simplicity lens ideas: https://github.com/EveryInc/compound-engineering-plugin (MIT; not installed, see [Simplicity lens](#simplicity-lens))
 
 ## Review Council setup
 
 [Review Council](https://github.com/deployhq/review-council) is a Claude Code plugin (not vendored in this repo) that runs multi-agent code review via `/review-council:run`.
 
 ### 1. Install the plugin
+
+`./scripts/install-skills.sh --with-plugins` does this and skips it when `claude plugin list` already shows the plugin. By hand, in Claude Code:
 
 ```bash
 /plugin marketplace add deployhq/review-council
@@ -105,7 +109,64 @@ Notes:
 
 No custom config is in use — Review Council runs entirely on its built-in defaults (all reviewers enabled, auto-detected by what's installed). Run `/review-council:setup` to verify which providers are detected. If you want to pin reviewers/lenses later, add a `.review-council/config.yml` to the target repo (team-shared) and/or a gitignored `.review-council/config.local.yml` (per-machine overrides) — full schema in the plugin's `rules/config.md`.
 
-### Used by `/review-pr-ultra`
+### Used by `/review-pr-ultra` and `/plan-and-review`
 
-This repo's `review-pr-ultra` skill uses Review Council for cross-model verification when it's installed and a second reviewer family is available, and degrades gracefully to a solo `review-pr` pass (clearly labeled as such) when it isn't. No extra install steps beyond the above.
+`review-pr-ultra` uses Review Council for cross-model verification (Pass B) when it's installed and a second reviewer family is available, and degrades to a solo `review-pr` pass (clearly labeled as such) when it isn't. Its simplicity pass (Pass S) and `plan-and-review`'s scope pass send the [simplicity lens](#simplicity-lens) to one non-Claude family through Review Council's `rc-invoke-provider.sh`, so they also need the plugin and Codex or `agy`. See [Non-Claude reviewers per machine](#non-claude-reviewers-per-machine).
+
+## Simplicity lens
+
+[`skills/review-pr/simplicity-lens.md`](skills/review-pr/simplicity-lens.md) is one rubric against over-engineering: a sizing test for mechanisms nobody asked for, code, test, Markdown and plan checks, and what is not a finding. Its ideas come from the compound-engineering plugin's reviewers (credited in the file); the plugin itself is not installed, because it would add about 38 overlapping skills.
+
+Where it runs:
+
+- `review-pr` applies it in every review.
+- `review-pr-ultra` also sends it, with local-tool evidence, to a non-Claude family as Pass S (skipped for code diffs under about 30 lines and when no such family is available).
+- `plan-and-review` uses its sizing test for the plan draft and triage, keeps a "Considered and not built" list in the plan file, and in round 1 sends its plan checks to a non-Claude family.
+
+### Local evidence tools (optional)
+
+[`skills/review-pr-ultra/scripts/simplicity_evidence.py`](skills/review-pr-ultra/scripts/simplicity_evidence.py) runs these on the changed lines and prints leads for both passes; a missing tool is named and skipped. None of them runs code from the reviewed repository.
+
+| Tool | Reports |
+| --- | --- |
+| `lizard` | changed functions over CCN 10, 60 lines or 5 parameters (TS/JS, Python, Java, C/C++, Rust, Go, …) |
+| `jscpd` (v5) | duplication the change introduced, compared with the base branch |
+| `vulture` | unused Python on changed lines |
+| `git` | files that usually change with a changed file but are missing from the change |
+
+**Fedora and macOS** (needs `pipx` and Node.js; `npm` installs into the active Node version):
+
+```bash
+pipx install lizard
+pipx install vulture
+npm install -g jscpd
+```
+
+**Verify:**
+
+```bash
+for t in lizard vulture jscpd; do
+  printf '%-8s' "$t"; command -v "$t" >/dev/null && "$t" --version 2>&1 | head -1 || echo MISSING
+done
+```
+
+## Non-Claude reviewers per machine
+
+Pass S, Step 6 and the plan scope pass use one family, Codex first, then Google (`agy`); Pass B uses every family it finds. Both are native Review Council families, so there is nothing to configure beyond signing in. A repo can turn a family off in `.review-council/config.yml` (`reviewers.codex.enabled: false`).
+
+**A machine with no extra payments:**
+
+- Codex on the ChatGPT Free plan, which includes limited local Codex use (`/status` in `codex` shows what is left):
+  ```bash
+  npm install -g @openai/codex && codex login
+  ```
+- Antigravity's free Individual tier with a personal Google account (weekly agent quota; Workspace accounts do not get it):
+  ```bash
+  curl -fsSL https://antigravity.google/cli/install.sh | bash   # then run agy once and sign in
+  ```
+- Free quotas run out. Review Council's health probe then drops that family, and Pass S says it was skipped.
+
+**A machine with a paid Codex plan:** the same `codex login`; Codex is the first choice.
+
+DeepSeek is not a Review Council provider; support for it is planned separately.
 
