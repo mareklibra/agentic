@@ -2,6 +2,18 @@
 set -euo pipefail
 shopt -s nullglob
 
+usage() {
+  printf 'usage: %s [--with-plugins]\n' "$(basename "$0")" >&2
+  exit 2
+}
+
+with_plugins=0
+case "$#:${1:-}" in
+  0:) ;;
+  1:--with-plugins) with_plugins=1 ;;
+  *) usage ;;
+esac
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SKILLS_SRC="${REPO_ROOT}/skills"
 DEST_DIRS=(
@@ -129,6 +141,41 @@ if [[ -f "$RULES_SRC" ]]; then
   install_rules "$(realpath "$RULES_SRC")"
 fi
 
+# --with-plugins: the Claude Code plugin review-pr-ultra and plan-and-review
+# use (README "Review Council setup"). Each step is skipped when the public
+# `claude plugin … list` output already names it, so reruns change nothing.
+RC_MARKETPLACE="review-council-marketplace"
+RC_PLUGIN="review-council@${RC_MARKETPLACE}"
+plugin_failed=0
+
+install_plugins() {
+  if ! command -v claude >/dev/null 2>&1; then
+    printf 'plugins skipped: claude is not on PATH\n' >&2
+    return
+  fi
+  if claude plugin list 2>/dev/null | grep -qF "$RC_PLUGIN"; then
+    printf 'plugin already installed: %s\n' "$RC_PLUGIN"
+    return
+  fi
+  if ! claude plugin marketplace list 2>/dev/null | grep -qF "$RC_MARKETPLACE"; then
+    claude plugin marketplace add deployhq/review-council || {
+      printf 'plugin install failed: marketplace add deployhq/review-council\n' >&2
+      plugin_failed=1
+      return
+    }
+  fi
+  claude plugin install "$RC_PLUGIN" || {
+    printf 'plugin install failed: %s\n' "$RC_PLUGIN" >&2
+    plugin_failed=1
+    return
+  }
+  printf 'plugin installed: %s\n' "$RC_PLUGIN"
+}
+
+if [[ "$with_plugins" == 1 ]]; then
+  install_plugins
+fi
+
 printf 'added=%s already=%s collisions=%s backedup=%s\n' \
   "$added" "$already" "$collisions" "$backedup"
-exit 0
+exit "$plugin_failed"

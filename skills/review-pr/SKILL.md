@@ -56,9 +56,7 @@ When uncertain, prefer SUGGESTION over WARNING, WARNING over CRITICAL.
 
 - Effectivity: Analyze, if any part be optimized in terms of memory, CPU or other resources usage?
 
-- Minimal change: Is the suggested change minimal in terms of lines of affected code? Can the proposed solution be simplified??
-
-- Reusability: Find any parts which can be reused - within this PR or with other already existing code.
+- Simplicity and reuse: apply [`simplicity-lens.md`](simplicity-lens.md) (same directory as this skill). It owns minimal change, missed reuse, over-engineering, and its sizing test for mechanisms nobody asked for. When the caller passes a simplicity-evidence block, treat its lines as leads to confirm, not findings.
 
 - Other comments: Assess the accuracy and relevance of comments from other reviewers, suggest next steps if relevant.
 
