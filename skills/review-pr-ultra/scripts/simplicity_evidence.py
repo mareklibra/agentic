@@ -12,6 +12,9 @@ The output is a Markdown block of leads for the reviewer, not findings
 skipped; the script exits 0 unless the arguments or the repository are
 unusable. No tool runs code from the repository: lizard and vulture parse
 source, jscpd reads at most a JSON config, git reads history.
+
+Each tool gets SIMPLICITY_TOOL_TIMEOUT seconds (default 120); raise it for a
+very large repository.
 """
 
 from __future__ import annotations

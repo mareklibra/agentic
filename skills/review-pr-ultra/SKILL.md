@@ -175,9 +175,12 @@ when:
 Plan, doc and Markdown-only targets always run.
 
 Write one prompt file: the full text of `skills/review-pr/simplicity-lens.md`;
-the target exactly as Pass A resolved it (`git diff <base>...HEAD` plus any
-uncommitted diff for a branch, `gh pr diff <n>` for a PR, the path for a file
-or plan, which the model reads itself); the simplicity-evidence block when
+the change's stated intent, since the sizing test never trims what was asked
+for (the PR title and body, or `git log --format='%s%n%n%b' <base>..HEAD` for
+a branch, or the plan's goal section); the target exactly as Pass A resolved
+it (`git diff <base>...HEAD` plus any uncommitted diff for a branch,
+`gh pr diff <n>` for a PR, the path for a file or plan, which the model reads
+itself); the simplicity-evidence block when
 Step 3 produced one; and the instruction to answer under the lens's
 `## Findings` / `## Overall Assessment` headings. Dispatch it as one call:
 
