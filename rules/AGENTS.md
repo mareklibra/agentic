@@ -21,6 +21,7 @@ A project's `AGENTS.md` names the project-specific parts (pre-push gate, Tier 2 
 - Work on a topic branch; where the project says so, reach `main` only through a rebase-merged PR: never commit to local `main`, never push `origin/main`.
 - If `main` moved, rebase onto `origin/main` (never merge `main` in); `--force-with-lease` only on your own branch.
 - Open a PR only when asked.
+- No AI attribution in commit messages or PR bodies (no "Generated with …" footer, no `Co-Authored-By` for an AI), and never ask a subagent to add one.
 - The main checkout stays on `main`.
   You are in it when `git rev-parse --path-format=absolute --git-dir` and `--git-common-dir` print the same path.
   Before the first edit: `git worktree add -b <branch> <main-checkout>/.claude/worktrees/<short-name> origin/main`, then edit only under that path.
